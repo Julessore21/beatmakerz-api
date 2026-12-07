@@ -8,6 +8,7 @@ import { Order } from '../database/schemas/order.schema';
 import { OrderItem } from '../database/schemas/order-item.schema';
 import { Asset, AssetTypeEnum } from '../database/schemas/asset.schema';
 import { LicenseType } from '../database/schemas/license-type.schema';
+import { WavService } from '../audio-processing/wav.service';
 
 const CURRENT_USER = { userId: 'user-abc', role: 'buyer' };
 
@@ -54,6 +55,7 @@ describe('OrdersController — download endpoint', () => {
   let assetModel: ReturnType<typeof makeMockModel>;
   let licenseModel: ReturnType<typeof makeMockModel>;
   let jwtService: jest.Mocked<JwtService>;
+  let wavKey: jest.Mock;
 
   beforeEach(async () => {
     orderModel = makeMockModel(makeOrder());
@@ -61,6 +63,7 @@ describe('OrdersController — download endpoint', () => {
     assetModel = makeMockModel(makeAsset());
     licenseModel = makeMockModel({ _id: 'lic-001', code: 'Basic' });
 
+    wavKey = jest.fn().mockResolvedValue('r2:beats/beat-789/wav/prod.wav');
     jwtService = {
       sign: jest.fn().mockReturnValue('signed-download-token'),
       verify: jest.fn(),
@@ -78,6 +81,7 @@ describe('OrdersController — download endpoint', () => {
         { provide: getModelToken(OrderItem.name), useValue: orderItemModel },
         { provide: getModelToken(Asset.name), useValue: assetModel },
         { provide: getModelToken(LicenseType.name), useValue: licenseModel },
+        { provide: WavService, useValue: { storageKeyFor: wavKey } },
       ],
     }).compile();
 
@@ -152,7 +156,36 @@ describe('OrdersController — download endpoint', () => {
     assetModel.findOne.mockReturnValue({
       lean: jest.fn().mockResolvedValue(null),
     });
+    wavKey.mockResolvedValue(null);
 
+    for (const type of [AssetTypeEnum.mp3, AssetTypeEnum.wav]) {
+      await expect(
+        controller.getDownloadUrl(CURRENT_USER, 'order-123', 'item-456', type),
+      ).rejects.toThrow(NotFoundException);
+    }
+  });
+
+  it('gives the WAV of an MP3-only beat (made on demand)', async () => {
+    await controller.getDownloadUrl(
+      CURRENT_USER,
+      'order-123',
+      'item-456',
+      AssetTypeEnum.wav,
+    );
+    expect(wavKey).toHaveBeenCalledWith('beat-789');
+    expect(jwtService.sign).toHaveBeenCalledWith(
+      expect.objectContaining({
+        storageKey: 'r2:beats/beat-789/wav/prod.wav',
+        assetType: 'wav',
+      }),
+      { expiresIn: 900 },
+    );
+  });
+
+  it('never makes a WAV for an unpaid order', async () => {
+    orderModel.findById.mockReturnValue({
+      lean: jest.fn().mockResolvedValue(makeOrder({ status: 'pending' })),
+    });
     await expect(
       controller.getDownloadUrl(
         CURRENT_USER,
@@ -160,7 +193,8 @@ describe('OrdersController — download endpoint', () => {
         'item-456',
         AssetTypeEnum.wav,
       ),
-    ).rejects.toThrow(NotFoundException);
+    ).rejects.toThrow(ForbiddenException);
+    expect(wavKey).not.toHaveBeenCalled();
   });
 
   it('throws 403 when the file is not included in the license (Basic never opens the stems)', async () => {

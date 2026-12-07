@@ -16,10 +16,12 @@ import {
   LicenseTypeSchema,
 } from '../database/schemas/license-type.schema';
 import { DownloadsModule } from '../downloads/downloads.module';
+import { AudioProcessingModule } from '../audio-processing/audio-processing.module';
 
 @Module({
   imports: [
     DownloadsModule,
+    AudioProcessingModule,
     MongooseModule.forFeature([
       { name: Order.name, schema: OrderSchema },
       { name: OrderItem.name, schema: OrderItemSchema },

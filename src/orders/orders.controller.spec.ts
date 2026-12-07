@@ -8,6 +8,7 @@ import { Order } from "../database/schemas/order.schema";
 import { OrderItem } from "../database/schemas/order-item.schema";
 import { Asset } from "../database/schemas/asset.schema";
 import { LicenseType } from "../database/schemas/license-type.schema";
+import { WavService } from "../audio-processing/wav.service";
 
 const requestUser = { userId: 'user-1', email: 'test@example.com', role: 'buyer' };
 
@@ -42,6 +43,7 @@ describe('OrdersController — GET /me/orders/:id', () => {
         { provide: getModelToken(OrderItem.name), useValue: { findOne: jest.fn() } },
         { provide: getModelToken(Asset.name), useValue: { findOne: jest.fn() } },
         { provide: getModelToken(LicenseType.name), useValue: { findById: jest.fn() } },
+        { provide: WavService, useValue: { storageKeyFor: jest.fn() } },
       ],
     }).compile();
 

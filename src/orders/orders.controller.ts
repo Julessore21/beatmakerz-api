@@ -38,6 +38,7 @@ import {
   LicenseTypeDocument,
 } from '../database/schemas/license-type.schema';
 import { LICENSE_RULES } from '../licenses/license-rules';
+import { WavService } from '../audio-processing/wav.service';
 
 const DOWNLOAD_TTL_SECONDS = 900; // 15 minutes
 
@@ -55,6 +56,7 @@ export class OrdersController {
     @InjectModel(Asset.name) private readonly assetModel: Model<AssetDocument>,
     @InjectModel(LicenseType.name)
     private readonly licenseTypeModel: Model<LicenseTypeDocument>,
+    private readonly wavService: WavService,
   ) {}
 
   @Get()
@@ -110,10 +112,16 @@ export class OrdersController {
       throw new ForbiddenException('This file is not included in your license');
     }
 
-    const asset = await this.assetModel
-      .findOne({ beatId: item.beatId, type: assetType })
-      .lean();
-    if (!asset) {
+    // Le WAV se fabrique à la demande à partir du MP3, quand le vendeur n'en a pas envoyé.
+    const storageKey =
+      assetType === AssetTypeEnum.wav
+        ? await this.wavService.storageKeyFor(item.beatId)
+        : (
+            await this.assetModel
+              .findOne({ beatId: item.beatId, type: assetType })
+              .lean()
+          )?.storageKey;
+    if (!storageKey) {
       throw new NotFoundException(`No ${assetType} asset found for this beat`);
     }
 
@@ -123,7 +131,7 @@ export class OrdersController {
       sub: 'download',
       orderItemId: itemId,
       userId: user.userId,
-      storageKey: asset.storageKey,
+      storageKey,
       assetType,
     };
 

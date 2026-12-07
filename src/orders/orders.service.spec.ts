@@ -66,8 +66,8 @@ describe('OrdersService', () => {
       beat: { title: 'Space Wave' },
       license: { code: 'Basic' },
       downloadable: true,
-      // Basic : le MP3 (le WAV n'existe pas ici), jamais les pistes.
-      files: ['mp3'],
+      // Basic : le MP3, ou le WAV fabriqué à partir de lui ; jamais les pistes.
+      files: ['mp3', 'wav'],
     });
   });
 

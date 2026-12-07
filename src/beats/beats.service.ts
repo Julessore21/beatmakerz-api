@@ -31,7 +31,11 @@ import {
   LicenseTypeDocument,
 } from '../database/schemas/license-type.schema';
 import { resolveLicensePrice } from '../common/utils/pricing.util';
-import { canSell, SELLABLE_FORMATS } from '../licenses/license-rules';
+import {
+  canSell,
+  deliverable,
+  SELLABLE_FORMATS,
+} from '../licenses/license-rules';
 import { FilesService } from '../files/files.service';
 import { AudioProcessingService } from '../audio-processing/audio-processing.service';
 
@@ -96,7 +100,7 @@ export class BeatsService {
         (formats.get(beatId) ?? []).includes(t),
       );
       return {
-        formats: own,
+        formats: deliverable(own),
         prices: licenses
           .filter((l) => canSell(l.code, own))
           .map((l) => ({
@@ -392,6 +396,8 @@ export class BeatsService {
     if (existingAsset) {
       existingAsset.storageKey = storageKey;
       existingAsset.sizeBytes = file.size;
+      // Un fichier envoyé par le vendeur remplace celui qu'on avait fabriqué.
+      existingAsset.derivedFrom = undefined;
       if (durationSec !== undefined) {
         existingAsset.durationSec = durationSec;
       }
