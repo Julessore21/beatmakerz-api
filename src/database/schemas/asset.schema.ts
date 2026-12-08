@@ -31,6 +31,10 @@ export class Asset {
 
   @Prop({ type: Number })
   sizeBytes?: number;
+
+  /** WAV fabriqué à partir de ce MP3 (sa référence) ; absent : fichier envoyé par le vendeur. */
+  @Prop({ type: String })
+  derivedFrom?: string;
 }
 
 export const AssetSchema = SchemaFactory.createForClass(Asset);

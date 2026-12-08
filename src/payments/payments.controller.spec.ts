@@ -43,11 +43,11 @@ describe('PaymentsController', () => {
     controller = module.get<PaymentsController>(PaymentsController);
   });
 
-  it('returns 400 when stripe-signature header is missing', () => {
+  it('returns 400 when stripe-signature header is missing', async () => {
     const req = { headers: {}, rawBody: Buffer.from('{}') } as any;
     const res = makeMockRes();
 
-    controller.handleStripeWebhook(req, res as any);
+    await controller.handleStripeWebhook(req, res as any);
 
     expect(res.status).toHaveBeenCalledWith(HttpStatus.BAD_REQUEST);
     expect(res.json).toHaveBeenCalledWith(
@@ -56,7 +56,7 @@ describe('PaymentsController', () => {
     expect(paymentsService.verifyAndConstructEvent).not.toHaveBeenCalled();
   });
 
-  it('returns 400 when signature verification fails', () => {
+  it('returns 400 when signature verification fails', async () => {
     const req = {
       headers: { 'stripe-signature': 'bad-sig' },
       rawBody: Buffer.from('{}'),
@@ -67,7 +67,7 @@ describe('PaymentsController', () => {
       throw new Error('No signatures found');
     });
 
-    controller.handleStripeWebhook(req, res as any);
+    await controller.handleStripeWebhook(req, res as any);
 
     expect(res.status).toHaveBeenCalledWith(HttpStatus.BAD_REQUEST);
     expect(res.json).toHaveBeenCalledWith({ message: 'Invalid signature' });
@@ -83,16 +83,14 @@ describe('PaymentsController', () => {
 
     paymentsService.verifyAndConstructEvent.mockReturnValue(event);
 
-    controller.handleStripeWebhook(req, res as any);
+    await controller.handleStripeWebhook(req, res as any);
 
     expect(res.status).toHaveBeenCalledWith(HttpStatus.OK);
     expect(res.json).toHaveBeenCalledWith({ received: true });
-    // handleEvent est déclenché async — on attend la prochaine tick
-    await new Promise((r) => setTimeout(r, 10));
     expect(paymentsService.handleEvent).toHaveBeenCalledWith(event);
   });
 
-  it('returns 200 even for unhandled event types (Stripe doit recevoir 200 sinon il retry)', () => {
+  it('returns 200 even for unhandled event types (Stripe doit recevoir 200 sinon il retry)', async () => {
     const event = makeEvent();
     const req = {
       headers: { 'stripe-signature': 'v1=valid' },
@@ -105,8 +103,46 @@ describe('PaymentsController', () => {
       type: 'charge.succeeded' as any,
     });
 
-    controller.handleStripeWebhook(req, res as any);
+    await controller.handleStripeWebhook(req, res as any);
 
     expect(res.status).toHaveBeenCalledWith(HttpStatus.OK);
+  });
+
+  it('returns 500 when the order could not be updated, so that Stripe sends the event again', async () => {
+    const req = {
+      headers: { 'stripe-signature': 'v1=valid' },
+      rawBody: Buffer.from('{}'),
+    } as any;
+    const res = makeMockRes();
+
+    paymentsService.verifyAndConstructEvent.mockReturnValue(makeEvent());
+    paymentsService.handleEvent.mockRejectedValue(new Error('Mongo down'));
+
+    await controller.handleStripeWebhook(req, res as any);
+
+    expect(res.status).toHaveBeenCalledTimes(1);
+    expect(res.status).toHaveBeenCalledWith(HttpStatus.INTERNAL_SERVER_ERROR);
+  });
+
+  it('answers only once the order is paid', async () => {
+    const order: string[] = [];
+    const req = {
+      headers: { 'stripe-signature': 'v1=valid' },
+      rawBody: Buffer.from('{}'),
+    } as any;
+    const res = makeMockRes();
+    res.status.mockImplementation(() => {
+      order.push('answered');
+      return res;
+    });
+    paymentsService.verifyAndConstructEvent.mockReturnValue(makeEvent());
+    paymentsService.handleEvent.mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, 5));
+      order.push('paid');
+    });
+
+    await controller.handleStripeWebhook(req, res as any);
+
+    expect(order).toEqual(['paid', 'answered']);
   });
 });
