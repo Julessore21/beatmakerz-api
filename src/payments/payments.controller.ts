@@ -25,7 +25,10 @@ export class PaymentsController {
 
   @Post('stripe')
   @HttpCode(HttpStatus.OK)
-  handleStripeWebhook(@Req() req: RawBodyRequest, @Res() res: Response): void {
+  async handleStripeWebhook(
+    @Req() req: RawBodyRequest,
+    @Res() res: Response,
+  ): Promise<void> {
     const signature = req.headers['stripe-signature'] as string;
 
     if (!signature) {
@@ -54,15 +57,20 @@ export class PaymentsController {
       return;
     }
 
-    // Répondre 200 immédiatement pour respecter le timeout Stripe (30s)
-    res.status(HttpStatus.OK).json({ received: true });
-
-    // Traitement async — Stripe a déjà reçu son 200
-    const capturedEvent = event;
-    void this.paymentsService.handleEvent(capturedEvent).catch((err) => {
+    // Traité avant de répondre : Cloud Run coupe le processeur dès la réponse partie, et Stripe ne
+    // renvoie un événement que s'il n'a pas reçu 200. Répondre d'abord, c'était risquer un client qui a
+    // payé sans jamais recevoir ses fichiers. Le traitement est idempotent : un renvoi ne livre pas deux fois.
+    try {
+      await this.paymentsService.handleEvent(event);
+    } catch (err) {
       this.logger.error(
-        `Error handling Stripe event ${capturedEvent.id}: ${(err as Error).message}`,
+        `Error handling Stripe event ${event.id}: ${(err as Error).message}`,
       );
-    });
+      res
+        .status(HttpStatus.INTERNAL_SERVER_ERROR)
+        .json({ message: 'Event not processed' });
+      return;
+    }
+    res.status(HttpStatus.OK).json({ received: true });
   }
 }
